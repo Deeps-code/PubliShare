@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DocSwap — Word ⇄ PDF Converter</title>
+  <meta name="description" content="Convert Word to PDF and PDF to Word for free. Keeps your fonts, tables, images and layout." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">
+      <span class="logo">⇄</span> DocSwap
+    </a>
+    <span class="tag">Free · No sign-up · Files deleted right after</span>
+  </header>
+
+  <main>
+    <section class="hero">
+      <h1>Word <span class="swap">⇄</span> PDF</h1>
+      <p>Convert in seconds while keeping your fonts, tables, images and page layout.</p>
+    </section>
+
+    <div class="modes" role="tablist">
+      <button class="mode active" data-mode="word-to-pdf" role="tab" aria-selected="true">
+        <span class="chip doc">DOCX</span> → <span class="chip pdf">PDF</span>
+      </button>
+      <button class="mode" data-mode="pdf-to-word" role="tab" aria-selected="false">
+        <span class="chip pdf">PDF</span> → <span class="chip doc">DOCX</span>
+      </button>
+    </div>
+
+    <section class="card">
+      <label id="drop" class="drop" tabindex="0">
+        <input id="file" type="file" hidden />
+        <div class="drop-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M20 16v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3"/></svg>
+        </div>
+        <p class="drop-title">Drop your <strong id="accept-label">Word file</strong> here</p>
+        <p class="drop-sub">or <span class="link">browse</span> · <span id="types">.docx .doc .odt .rtf</span> · up to <span id="max">25</span> MB</p>
+      </label>
+
+      <div id="status" class="status" hidden>
+        <div class="file-row">
+          <div class="file-badge" id="file-badge">DOCX</div>
+          <div class="file-meta">
+            <div class="file-name" id="file-name">document.docx</div>
+            <div class="file-sub" id="file-sub">Uploading…</div>
+          </div>
+        </div>
+        <div class="bar"><div class="bar-fill" id="bar"></div></div>
+        <div class="actions">
+          <a id="download" class="btn primary" hidden>Download</a>
+          <button id="again" class="btn ghost" hidden>Convert another</button>
+        </div>
+      </div>
+
+      <p id="error" class="error" hidden></p>
+    </section>
+
+    <section class="tips">
+      <div class="tip">
+        <h3>Best Word → PDF results</h3>
+        <p>Uses a real document engine, so headers, footers, page numbers, tables and images land exactly where they were.</p>
+      </div>
+      <div class="tip">
+        <h3>Best PDF → Word results</h3>
+        <p>Works best on PDFs that were made from Word. Scanned pages are photos, so they come back as images, not editable text.</p>
+      </div>
+      <div class="tip">
+        <h3>Private</h3>
+        <p>Your file is processed in a temporary folder and deleted as soon as you download the result.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>Built by Mark Azuelo · DocSwap</footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
