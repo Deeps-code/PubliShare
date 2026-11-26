@@ -197,7 +197,15 @@ class _DocumentFolderDetailPageState extends State<DocumentFolderDetailPage> {
           .ref(storagePath)
           .getData(100 * 1024 * 1024);
       if (bytes == null) throw const ConversionException('File is empty.');
-      converted = await convertFile(fileName, bytes);
+      converted = await convertFile(
+        fileName,
+        bytes,
+        onProgress: (stage, fraction) {
+          if (mounted && stage == ConversionStage.uploading) {
+            setState(() => _uploadProgress = fraction ?? 0);
+          }
+        },
+      );
     } on ConversionException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
       if (mounted) setState(() => _uploading = false);

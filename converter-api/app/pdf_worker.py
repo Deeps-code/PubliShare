@@ -95,6 +95,25 @@ def main() -> int:
         fix_symbol_glyphs(dst)
     except Exception as e:  # noqa: BLE001 - cosmetic step, never fail the job
         print(f"symbol fix skipped: {e}")
+
+    # Make the .docx lay out the same in LibreOffice (and our Word -> PDF)
+    # as in Word: side-by-side areas, table widths, decimal sizes, bars.
+    try:
+        from app.docx_fixes import repair_docx
+
+        repair_docx(dst)
+    except Exception as e:  # noqa: BLE001 - best-effort, never fail the job
+        print(f"docx repair skipped: {e}")
+
+    # Put back stand-alone lines pdf2docx drops (form lines, signature
+    # lines). After the repair, which turns side-by-side areas into column
+    # breaks that this step uses to place lines in the right column.
+    try:
+        from app.pdf_rules import add_missing_rules
+
+        add_missing_rules(src, dst)
+    except Exception as e:  # noqa: BLE001 - best-effort, never fail the job
+        print(f"rule restore skipped: {e}")
     return 0
 
 

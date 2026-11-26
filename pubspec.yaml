@@ -47,10 +47,6 @@ dependencies:
   go_router: ^17.5.0
   flutter_web_plugins:
     sdk: flutter
-  pdf: ^3.12.0
-  archive: ^4.0.9
-  xml: ^6.6.1
-  image: ">=4.2.0 <4.6.0"
 
 dev_dependencies:
   flutter_test:
@@ -75,9 +71,6 @@ flutter:
   uses-material-design: true
   assets:
     - assets/publishare_logo.png
-    # Noto Sans (SIL Open Font License, see assets/fonts/OFL.txt), used
-    # inside PDFs made by the Word → PDF converter.
-    - assets/fonts/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

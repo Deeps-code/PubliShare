@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 import 'package:publishare/core/theme/app_theme.dart';
 import 'package:publishare/core/widgets/ui_kit.dart';
 import 'package:publishare/features/convert/converter.dart';
+import 'package:publishare/features/convert/converter_api_config.dart';
 import 'package:publishare/features/documents/document_upload.dart';
 import 'package:publishare/features/documents/preview/blob_frame.dart';
 
@@ -31,6 +32,10 @@ class _Job {
   ConvertedFile? result;
   String? error;
 
+  /// Server conversion progress (PDF → Word): stage and 0–1 if known.
+  ConversionStage? stage;
+  double? stageProgress;
+
   /// Saving into a documents folder.
   double? saveProgress;
   String? savedFolderId;
@@ -51,7 +56,7 @@ class _ConvertPageState extends State<ConvertPage> {
   Future<void> _pickFiles() async {
     final picked = await FilePicker.platform.pickFiles(
       type: FileType.custom,
-      allowedExtensions: const ['docx', 'pdf', 'doc'],
+      allowedExtensions: const [...wordExtensions, 'pdf'],
       allowMultiple: true,
       withData: true,
     );
@@ -72,7 +77,17 @@ class _ConvertPageState extends State<ConvertPage> {
     final job = _Job(_nextId++, name, _kindForName(name));
     setState(() => _jobs.insert(0, job));
     try {
-      job.result = await convertFile(name, bytes);
+      job.result = await convertFile(
+        name,
+        bytes,
+        onProgress: (stage, fraction) {
+          if (!mounted) return;
+          setState(() {
+            job.stage = stage;
+            job.stageProgress = fraction;
+          });
+        },
+      );
       job.status = _Status.done;
     } on ConversionException catch (e) {
       job.status = _Status.failed;
@@ -82,9 +97,9 @@ class _ConvertPageState extends State<ConvertPage> {
   }
 
   ConversionKind? _kindForName(String name) {
-    final lower = name.toLowerCase();
-    if (lower.endsWith('.docx')) return ConversionKind.wordToPdf;
-    if (lower.endsWith('.pdf')) return ConversionKind.pdfToWord;
+    final ext = name.toLowerCase().split('.').last;
+    if (wordExtensions.contains(ext)) return ConversionKind.wordToPdf;
+    if (ext == 'pdf') return ConversionKind.pdfToWord;
     return null;
   }
 
@@ -175,8 +190,8 @@ class _ConvertPageState extends State<ConvertPage> {
                     const SizedBox(width: 6),
                     Flexible(
                       child: Text(
-                        'Files are converted right here in your browser and '
-                        'never uploaded unless you save them to a folder.',
+                        'Files are sent to our own converter to be converted '
+                        'and deleted from it straight after.',
                         style: textTheme.bodySmall,
                       ),
                     ),
@@ -288,7 +303,10 @@ class _DropZone extends StatelessWidget {
             label: const Text('Choose files'),
           ),
           const SizedBox(height: 10),
-          Text('.docx and .pdf, several at once', style: textTheme.bodySmall),
+          Text(
+            '.docx .doc .odt .rtf and .pdf, several at once',
+            style: textTheme.bodySmall,
+          ),
         ],
       ),
     );
@@ -309,8 +327,12 @@ class _ModeCards extends StatelessWidget {
         to: Icons.picture_as_pdf_rounded,
         toColor: AppColors.danger,
         title: 'Word → PDF',
-        keeps: 'Text formatting, headings, lists, tables, images, page size.',
-        limits: 'Headers/footers, text boxes and columns are simplified.',
+        keeps:
+            'The full layout: fonts, tables, boxes, shading, images, headers '
+            'and footers.',
+        limits:
+            'Uncommon custom fonts are replaced by similar ones. Up to '
+            '$kConverterMaxUploadMb MB.',
       ),
       _ModeCard(
         from: Icons.picture_as_pdf_rounded,
@@ -318,10 +340,10 @@ class _ModeCards extends StatelessWidget {
         to: Icons.description_rounded,
         toColor: AppColors.primary,
         title: 'PDF → Word',
-        keeps: 'Text, paragraphs, fonts, sizes, bold, italic and spacing.',
+        keeps: 'Text, paragraphs, tables, images and layout.',
         limits:
-            'Images, colours and drawn boxes/lines aren\'t recovered. '
-            'Scanned PDFs can\'t be converted.',
+            'Works best with PDFs made from Word or Google Docs. Scanned PDFs '
+            'come back as images. Up to $kConverterMaxUploadMb MB.',
       ),
     ];
     if (narrow) {
@@ -421,7 +443,13 @@ class _JobRow extends StatelessWidget {
     final saving = job.saveProgress != null;
 
     final status = switch (job.status) {
-      _Status.converting => Text('Converting…', style: textTheme.bodySmall),
+      _Status.converting => Text(switch (job.stage) {
+        ConversionStage.uploading =>
+          'Uploading… ${((job.stageProgress ?? 0) * 100).round()}%',
+        ConversionStage.converting => 'Converting on the server…',
+        ConversionStage.downloading => 'Downloading the Word file…',
+        null => 'Converting…',
+      }, style: textTheme.bodySmall),
       _Status.failed => Text(
         job.error ?? 'Conversion failed.',
         style: textTheme.bodySmall?.copyWith(color: AppColors.danger),
@@ -552,7 +580,13 @@ class _JobRow extends StatelessWidget {
                   borderRadius: BorderRadius.circular(4),
                   child: LinearProgressIndicator(
                     minHeight: 4,
-                    value: saving ? job.saveProgress : null,
+                    // Exact while uploading/downloading, animated while
+                    // the server works.
+                    value: saving
+                        ? job.saveProgress
+                        : (job.stage == ConversionStage.converting
+                              ? null
+                              : job.stageProgress),
                   ),
                 ),
               ],

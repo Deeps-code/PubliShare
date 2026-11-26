@@ -1,8 +1,9 @@
 """
-PubliShare converter API — PDF -> Word only. API only, no website.
+PubliShare converter API. API only, no website.
 
 Endpoints:
-    POST /api/pdf-to-word   multipart form field "file" (a .pdf) -> .docx
+    POST /api/pdf-to-word   form field "file" (.pdf)                    -> .docx
+    POST /api/word-to-pdf   form field "file" (.docx .doc .odt .rtf)    -> .pdf
     GET  /api/health        {"ok": true, "max_mb": 25}
 
 Run locally:   uvicorn app.main:app --reload
@@ -21,7 +22,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.background import BackgroundTask
 
-from .converters import ConversionError, pdf_to_word
+from .converters import ConversionError, pdf_to_word, word_to_pdf
 
 MAX_MB = int(os.getenv("MAX_UPLOAD_MB", "25"))
 MAX_BYTES = MAX_MB * 1024 * 1024
@@ -35,8 +36,22 @@ ALLOWED_ORIGINS = [
     if o.strip()
 ]
 
-PDF_MAGIC = b"%PDF"  # so a renamed .exe can't pretend to be a .pdf
-DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+WORD_EXTS = {".docx", ".doc", ".odt", ".rtf"}
+PDF_EXTS = {".pdf"}
+
+# File signatures, so a renamed .exe can't pretend to be a document.
+MAGIC = {
+    ".pdf": [b"%PDF"],
+    ".docx": [b"PK\x03\x04"],
+    ".odt": [b"PK\x03\x04"],
+    ".doc": [b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"],
+    ".rtf": [b"{\\rtf"],
+}
+
+MEDIA_TYPES = {
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
 
 app = FastAPI(title="PubliShare converter API", docs_url="/api/docs", redoc_url=None)
 app.add_middleware(
@@ -69,34 +84,34 @@ async def save_upload(file: UploadFile, dest: Path) -> None:
         raise HTTPException(400, "The file is empty.")
 
 
-def check_magic(path: Path) -> None:
+def check_magic(path: Path, ext: str) -> None:
     with path.open("rb") as f:
         head = f.read(16)
-    if not head.startswith(PDF_MAGIC):
-        raise HTTPException(400, "This doesn't look like a real .pdf file.")
+    if not any(head.startswith(m) for m in MAGIC.get(ext, [])):
+        raise HTTPException(400, f"This doesn't look like a real {ext} file.")
 
 
-@app.post("/api/pdf-to-word")
-async def api_pdf_to_word(file: UploadFile = File(...)):
-    if Path(file.filename or "").suffix.lower() != ".pdf":
-        raise HTTPException(400, "Please upload a .pdf file.")
+async def handle(file: UploadFile, allowed: set[str], target_ext: str, convert):
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in allowed:
+        raise HTTPException(400, f"Please upload one of: {', '.join(sorted(allowed))}")
 
     work = Path(tempfile.mkdtemp(prefix="publishare-"))
     # Temp files are deleted after the response has been sent...
     cleanup = BackgroundTask(shutil.rmtree, work, ignore_errors=True)
     try:
         stem = safe_stem(file.filename)
-        src = work / f"{stem}.pdf"
+        src = work / f"{stem}{ext}"
         await save_upload(file, src)
-        check_magic(src)
+        check_magic(src, ext)
 
         async with job_slots:
-            out = await pdf_to_word(src, work)
+            out = await convert(src, work)
 
         return FileResponse(
             out,
-            filename=f"{stem}.docx",
-            media_type=DOCX_TYPE,
+            filename=f"{stem}{target_ext}",
+            media_type=MEDIA_TYPES[target_ext],
             background=cleanup,
         )
     # ...or straight away if anything goes wrong.
@@ -109,6 +124,16 @@ async def api_pdf_to_word(file: UploadFile = File(...)):
     except Exception:
         shutil.rmtree(work, ignore_errors=True)
         raise HTTPException(500, "Something went wrong while converting.")
+
+
+@app.post("/api/pdf-to-word")
+async def api_pdf_to_word(file: UploadFile = File(...)):
+    return await handle(file, PDF_EXTS, ".docx", pdf_to_word)
+
+
+@app.post("/api/word-to-pdf")
+async def api_word_to_pdf(file: UploadFile = File(...)):
+    return await handle(file, WORD_EXTS, ".pdf", word_to_pdf)
 
 
 @app.get("/api/health")

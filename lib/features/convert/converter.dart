@@ -1,27 +1,37 @@
 /// One entry point for the Word ↔ PDF converters, used by the Convert tab
 /// and by the "Convert" action on files in document folders.
+///
+/// Both directions run on the converter backend (./converter-api):
+///   Word → PDF  LibreOffice
+///   PDF → Word  pdf2docx
 library;
 
 import 'dart:typed_data';
 
-import 'package:publishare/features/convert/docx_to_pdf.dart';
-import 'package:publishare/features/convert/pdf_text/pdf_text.dart';
-import 'package:publishare/features/convert/pdf_text/pdf_text_model.dart';
-import 'package:publishare/features/convert/pdf_to_docx.dart';
+import 'package:publishare/features/convert/conversion_types.dart';
+import 'package:publishare/features/convert/converter_api/converter_api.dart';
 import 'package:publishare/features/documents/file_types.dart';
 
-export 'package:publishare/features/convert/pdf_text/pdf_text_model.dart'
-    show ConversionException;
+export 'package:publishare/features/convert/conversion_types.dart';
 
 enum ConversionKind {
-  wordToPdf('Word → PDF', 'pdf', 'Convert to PDF'),
-  pdfToWord('PDF → Word', 'docx', 'Convert to Word');
+  wordToPdf('Word → PDF', 'pdf', 'Convert to PDF', '/api/word-to-pdf'),
+  pdfToWord('PDF → Word', 'docx', 'Convert to Word', '/api/pdf-to-word');
 
   final String label;
   final String outputExtension;
   final String actionLabel;
-  const ConversionKind(this.label, this.outputExtension, this.actionLabel);
+  final String endpoint;
+  const ConversionKind(
+    this.label,
+    this.outputExtension,
+    this.actionLabel,
+    this.endpoint,
+  );
 }
+
+/// Word-processor formats the backend can turn into PDF.
+const wordExtensions = ['docx', 'doc', 'odt', 'rtf'];
 
 class ConvertedFile {
   final String name;
@@ -31,18 +41,16 @@ class ConvertedFile {
   String get mimeType => mimeForFileName(name);
 }
 
-ConversionKind? _kindFor(String fileName) => switch (extensionOf(fileName)) {
-  'docx' => ConversionKind.wordToPdf,
-  'pdf' => ConversionKind.pdfToWord,
-  _ => null,
-};
+ConversionKind? _kindFor(String fileName) {
+  final ext = extensionOf(fileName);
+  if (wordExtensions.contains(ext)) return ConversionKind.wordToPdf;
+  if (ext == 'pdf') return ConversionKind.pdfToWord;
+  return null;
+}
 
 /// Which conversion this platform can do for [fileName], or null.
-ConversionKind? conversionFor(String fileName) {
-  final kind = _kindFor(fileName);
-  if (kind == ConversionKind.pdfToWord && !kCanReadPdfText) return null;
-  return kind;
-}
+ConversionKind? conversionFor(String fileName) =>
+    kCanUseConverterApi ? _kindFor(fileName) : null;
 
 /// "Report.docx" → "Report.pdf".
 String convertedName(String fileName, ConversionKind kind) {
@@ -51,33 +59,30 @@ String convertedName(String fileName, ConversionKind kind) {
   return '$base.${kind.outputExtension}';
 }
 
-/// Converts [bytes] of [fileName]. Throws [ConversionException] with a
-/// user-friendly message when the file can't be converted.
-Future<ConvertedFile> convertFile(String fileName, Uint8List bytes) async {
-  final ext = extensionOf(fileName);
-  if (ext == 'doc') {
-    throw const ConversionException(
-      'Old-style .doc files aren\'t supported. Open it in Word and use '
-      '"Save As" → Word Document (.docx), then convert that.',
-    );
-  }
+/// Converts [bytes] of [fileName] on the backend. Throws
+/// [ConversionException] with a user-friendly message when the file can't
+/// be converted. [onProgress] reports upload / converting / download.
+Future<ConvertedFile> convertFile(
+  String fileName,
+  Uint8List bytes, {
+  ConversionProgress? onProgress,
+}) async {
   final kind = _kindFor(fileName);
   if (kind == null) {
     throw const ConversionException(
-      'Only Word (.docx) and PDF files can be converted.',
+      'Only Word (.docx, .doc, .odt, .rtf) and PDF files can be converted.',
     );
   }
 
-  // Let the UI paint its "converting" state first: conversion runs on the
-  // same thread in the browser.
-  await Future<void>.delayed(const Duration(milliseconds: 50));
-
   try {
-    final out = switch (kind) {
-      ConversionKind.wordToPdf => await convertDocxToPdf(bytes),
-      ConversionKind.pdfToWord => await convertPdfToDocx(bytes),
-    };
-    return ConvertedFile(convertedName(fileName, kind), out);
+    final (name, out) = await convertOnServer(
+      endpoint: kind.endpoint,
+      fileName: fileName,
+      bytes: bytes,
+      outputExtension: kind.outputExtension,
+      onProgress: onProgress,
+    );
+    return ConvertedFile(name, out);
   } on ConversionException {
     rethrow;
   } catch (e) {
